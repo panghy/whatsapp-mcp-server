@@ -32,17 +32,24 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: 'npm'
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install semantic-release
+        run: |
+          mkdir -p "$RUNNER_TEMP/semantic-release"
+          npm --prefix "$RUNNER_TEMP/semantic-release" install --no-audit --no-fund \
+            semantic-release@25.0.9 \
+            @semantic-release/commit-analyzer@13.0.1 \
+            @semantic-release/release-notes-generator@14.1.1 \
+            @semantic-release/changelog@6.0.3 \
+            @semantic-release/npm@13.2.0 \
+            @semantic-release/github@12.0.11
 
       - name: Run semantic-release
         id: semantic
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          OUTPUT=$(npx semantic-release 2>&1) || true
+          OUTPUT=$(NODE_PATH="$RUNNER_TEMP/semantic-release/node_modules" "$RUNNER_TEMP/semantic-release/node_modules/.bin/semantic-release" 2>&1) || true
           echo "$OUTPUT"
           # Check for published release
           if echo "$OUTPUT" | grep -q "Published release"; then
