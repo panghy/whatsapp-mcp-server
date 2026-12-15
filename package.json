@@ -14,7 +14,7 @@
     "type-check": "tsc --noEmit",
     "lint": "eslint src/",
     "pretest": "npm rebuild better-sqlite3",
-    "test": "vitest",
+    "test": "cross-env ELECTRON_OVERRIDE_DIST_PATH=. vitest",
     "preview": "vite preview",
     "postinstall": "patch-package && electron-rebuild"
   },
@@ -48,7 +48,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "concurrently": "^8.2.2",
     "cross-env": "^10.1.0",
-    "electron": "^41.2.1",
+    "electron": "^43.9.2",
     "electron-builder": "^26.18.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
