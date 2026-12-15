@@ -21,7 +21,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "^13.2.0",
     "electron-settings": "^4.0.4",
     "electron-updater": "^6.8.12",
     "qrcode": "^1.5.4",
@@ -48,7 +48,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "concurrently": "^8.2.2",
     "cross-env": "^10.1.0",
-    "electron": "^43.9.2",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
@@ -80,6 +80,9 @@
         "dmg",
         "zip"
       ],
+      "files": [
+        "!node_modules/better-sqlite3/prebuilds/!(darwin-${arch}).node"
+      ],
       "icon": "assets/icon.png",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
@@ -90,6 +93,9 @@
       "target": [
         "AppImage"
       ],
+      "files": [
+        "!node_modules/better-sqlite3/prebuilds/!(linux-${arch}).node"
+      ],
       "icon": "assets/icon.png",
       "category": "Network"
     },
@@ -97,6 +103,9 @@
       "target": [
         "nsis",
         "portable"
+      ],
+      "files": [
+        "!node_modules/better-sqlite3/prebuilds/!(win32-${arch}).node"
       ],
       "icon": "assets/icon.png"
     }
