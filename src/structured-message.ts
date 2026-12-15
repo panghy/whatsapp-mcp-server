@@ -101,7 +101,7 @@ export const structuredMessageSchema = z.object({
     timestamp: z.string().optional()
   }).optional(),
   systemType: z.string().optional(),
-  systemDetails: z.record(z.unknown()).optional(),
+  systemDetails: z.record(z.string(), z.unknown()).optional(),
   reactions: z.array(z.object({
     emoji: z.string(),
     sender: senderSchema,

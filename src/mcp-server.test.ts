@@ -3305,6 +3305,98 @@ describe('MCP Server', () => {
     })
   })
 
+  describe('MCP tool schema generation and validation (Zod v4)', () => {
+    beforeEach(() => {
+      makeAccount(DEFAULT)
+    })
 
+    it('emits valid JSON Schemas with defaults, enums, descriptions, and systemDetails record for all tools', async () => {
+      await startTestServer()
+      const response = await makeRequest({
+        hostname: '127.0.0.1', port: testPort, path: '/mcp', method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' }
+      }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }))
+      expect(response.status).toBe(200)
+      const dataMatch = response.body.match(/data: (.+)\n/)
+      const tools = (dataMatch ? JSON.parse(dataMatch[1]) : JSON.parse(response.body)).result.tools as any[]
+
+      const expectedTools = [
+        'search_chats',
+        'get_chat_history',
+        'get_recent_messages',
+        'get_unread_messages',
+        'send_message',
+        'react_to_message',
+        'get_message_media'
+      ]
+      expect(tools.map((t) => t.name).sort()).toEqual([...expectedTools].sort())
+
+      for (const tool of tools) {
+        expect(tool.inputSchema?.type).toBe('object')
+        expect(tool.outputSchema?.type).toBe('object')
+      }
+
+      const searchChats = tools.find((t) => t.name === 'search_chats')
+      expect(searchChats.inputSchema.required).toEqual(['query'])
+      expect(searchChats.inputSchema.properties.limit.default).toBe(20)
+      expect(searchChats.inputSchema.properties.query.description).toContain('Search query')
+
+      const history = tools.find((t) => t.name === 'get_chat_history')
+      expect(history.inputSchema.required).toEqual(['jid'])
+      expect(history.inputSchema.properties.limit.default).toBe(100)
+      expect(history.inputSchema.properties.includeMessageIds.default).toBe(false)
+      const systemDetailsSchema = history.outputSchema.properties.messages.items.properties.systemDetails
+      expect(systemDetailsSchema?.type).toBe('object')
+
+      const sendMsg = tools.find((t) => t.name === 'send_message')
+      expect(sendMsg.inputSchema.required).toEqual(['jid', 'text'])
+      expect(sendMsg.inputSchema.properties.mediaType.enum).toEqual(['image', 'voice', 'audio', 'video', 'document'])
+
+      const getMedia = tools.find((t) => t.name === 'get_message_media')
+      expect(getMedia.inputSchema.required).toEqual(['messageId'])
+      expect(getMedia.inputSchema.properties.output.enum).toEqual(['auto', 'inline', 'file'])
+    })
+
+    it('validates tool inputs and systemDetails structured output end-to-end under Zod v4', async () => {
+      const chatJid = 'zod4-sys@g.us'
+      chatOps.insert(DEFAULT, chatJid, 'group', undefined, 'Zod4 Group', 1)
+      const chat = chatOps.getByWhatsappJid(DEFAULT, chatJid) as any
+      const ts = Date.now() - 1000
+      messageOps.insert(DEFAULT, chat.id, 'sys-zod4-1', ts, 'system', JSON.stringify({
+        type: 'system',
+        messageId: 'sys-zod4-1',
+        timestamp: new Date(ts).toISOString(),
+        systemType: 'group_subject_change',
+        details: { actor: 'Alice', count: 2, nested: { old: 'A', next: 'B' } }
+      }), false)
+
+      await startTestServer()
+
+      const badType = await callMcpTool(testPort, '/mcp', 'search_chats', { query: 'hello', limit: 'not-a-number' })
+      expect(badType.result?.isError).toBe(true)
+      expect(badType.result?.content?.[0]?.text).toContain('Input validation error')
+
+      const badEnum = await callMcpTool(testPort, '/mcp', 'send_message', {
+        jid: '12345@s.whatsapp.net', text: 'hi', mediaType: 'invalid_kind'
+      })
+      expect(badEnum.result?.isError).toBe(true)
+      expect(badEnum.result?.content?.[0]?.text).toContain('Input validation error')
+
+      const validDefaulted = await callMcpTool(testPort, '/mcp', 'search_chats', { query: 'no-such-chat-xyz' })
+      expect(validDefaulted.error).toBeUndefined()
+      expect(validDefaulted.result?.isError).toBeFalsy()
+      expect(validDefaulted.result?.structuredContent).toEqual({ query: 'no-such-chat-xyz', results: [] })
+
+      const history = await callMcpTool(testPort, '/mcp', 'get_chat_history', { jid: chatJid })
+      expect(history.error).toBeUndefined()
+      expect(history.result?.isError).toBeFalsy()
+      expect(history.result?.structuredContent?.messages).toHaveLength(1)
+      expect(history.result?.structuredContent?.messages[0].systemDetails).toEqual({
+        actor: 'Alice',
+        count: 2,
+        nested: { old: 'A', next: 'B' }
+      })
+    })
+  })
 })
 

@@ -346,3 +346,39 @@ describe('toStructuredMessage', () => {
   })
 })
 
+describe('structuredMessageSchema systemDetails validation', () => {
+  const baseSystemMessage = {
+    type: 'system' as const,
+    timestamp: baseTimestamp,
+    sender: null,
+    text: null,
+    systemType: 'group_update'
+  }
+
+  it('accepts omitted, empty, and heterogeneous record values for systemDetails', () => {
+    expect(structuredMessageSchema.safeParse(baseSystemMessage).success).toBe(true)
+    expect(structuredMessageSchema.safeParse({ ...baseSystemMessage, systemDetails: {} }).success).toBe(true)
+
+    const richDetails = {
+      actor: 'Alice',
+      count: 3,
+      encrypted: true,
+      note: null,
+      nested: { oldSubject: 'Old', newSubject: 'New' },
+      participants: ['+111', '+222']
+    }
+    const parsed = structuredMessageSchema.parse({ ...baseSystemMessage, systemDetails: richDetails })
+    expect(parsed.systemDetails).toEqual(richDetails)
+  })
+
+  it('rejects non-record values for systemDetails', () => {
+    for (const invalid of [null, 'not-an-object', 42, ['a', 'b'], true]) {
+      const result = structuredMessageSchema.safeParse({
+        ...baseSystemMessage,
+        systemDetails: invalid
+      })
+      expect(result.success).toBe(false)
+    }
+  })
+})
+
