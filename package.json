@@ -62,10 +62,6 @@
   "build": {
     "appId": "com.clementpang.whatsapp-mcp-server",
     "productName": "WhatsApp MCP Server",
-    "files": [
-      "dist/**/*",
-      "node_modules/**/*"
-    ],
     "directories": {
       "buildResources": "assets"
     },
@@ -81,6 +77,8 @@
         "zip"
       ],
       "files": [
+        "dist/**/*",
+        "node_modules/**/*",
         "!node_modules/better-sqlite3/prebuilds/!(darwin-${arch}).node"
       ],
       "icon": "assets/icon.png",
@@ -94,6 +92,8 @@
         "AppImage"
       ],
       "files": [
+        "dist/**/*",
+        "node_modules/**/*",
         "!node_modules/better-sqlite3/prebuilds/!(linux-${arch}).node"
       ],
       "icon": "assets/icon.png",
@@ -105,6 +105,8 @@
         "portable"
       ],
       "files": [
+        "dist/**/*",
+        "node_modules/**/*",
         "!node_modules/better-sqlite3/prebuilds/!(win32-${arch}).node"
       ],
       "icon": "assets/icon.png"

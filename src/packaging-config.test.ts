@@ -32,15 +32,21 @@ interface BuildPlatformConfig {
   files?: string[]
 }
 
+interface BuildConfig {
+  directories?: {
+    output?: string
+    buildResources?: string
+  }
+  files?: unknown
+  mac?: BuildPlatformConfig
+  linux?: BuildPlatformConfig
+  win?: BuildPlatformConfig
+}
+
 interface PackageJsonWithBuild {
   dependencies: Record<string, string>
   devDependencies: Record<string, string>
-  build: {
-    files?: string[]
-    mac?: BuildPlatformConfig
-    linux?: BuildPlatformConfig
-    win?: BuildPlatformConfig
-  }
+  build: BuildConfig
 }
 
 interface MockFileStat {
@@ -54,14 +60,35 @@ interface AppBuilderFileMatcher {
   createFilter: () => (file: string, stat: MockFileStat) => boolean
 }
 
+interface PackagerInfoStub {
+  projectDir: string
+  buildResourcesDir: string
+  isPrepackedAppAsar: boolean
+  config: BuildConfig
+  debugLogger: { isEnabled: boolean }
+}
+
 interface FileMatcherModule {
+  getMainFileMatchers: (
+    appDir: string,
+    destination: string,
+    macroExpander: (pattern: string) => string,
+    platformSpecificBuildOptions: BuildPlatformConfig,
+    platformPackager: { info: PackagerInfoStub },
+    outDir: string,
+    isElectronCompile: boolean
+  ) => AppBuilderFileMatcher[]
   getNodeModuleFileMatcher: (
     appDir: string,
     destination: string,
     macroExpander: (pattern: string) => string,
     platformSpecificBuildOptions: BuildPlatformConfig,
-    packager: { config: PackageJsonWithBuild['build']; debugLogger: { isEnabled: boolean } }
+    packager: { config: BuildConfig; debugLogger: { isEnabled: boolean } }
   ) => AppBuilderFileMatcher
+}
+
+interface ConfigModule {
+  doMergeConfigs: (configs: BuildConfig[]) => BuildConfig
 }
 
 interface MacroExpanderModule {
@@ -83,9 +110,12 @@ const pkg = JSON.parse(
   fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')
 ) as PackageJsonWithBuild
 
-const { getNodeModuleFileMatcher } = requireFromHere(
+const { getMainFileMatchers, getNodeModuleFileMatcher } = requireFromHere(
   'app-builder-lib/out/fileMatcher'
 ) as FileMatcherModule
+const { doMergeConfigs } = requireFromHere(
+  'app-builder-lib/out/util/config/config'
+) as ConfigModule
 const { expandMacro } = requireFromHere(
   'app-builder-lib/out/util/macroExpander'
 ) as MacroExpanderModule
@@ -101,11 +131,30 @@ const PREBUILD_FILES = [
   'win32-x64.node',
 ] as const
 
-function createPlatformNodeModuleFilter(
+const REPO_ROOT_EXCLUDED_FILES = [
+  'src/main.ts',
+  'src/packaging-config.test.ts',
+  'AGENTS.md',
+  'scripts/dev.mjs',
+  'tsconfig.json',
+  'patches/@whiskeysockets+baileys+7.0.0-rc14.patch',
+  'coverage/index.html',
+  '.intent/state.json',
+] as const
+
+const APP_REQUIRED_FILES = [
+  'dist/main.js',
+  'dist/icon.png',
+  'dist/index.html',
+  'package.json',
+] as const
+
+function createPlatformMatchers(
   osKey: 'mac' | 'linux' | 'win',
   arch: 'arm64' | 'x64'
 ) {
-  const platformConfig = pkg.build[osKey]
+  const normalizedConfig = doMergeConfigs([structuredClone(pkg.build)])
+  const platformConfig = normalizedConfig[osKey]
   if (!platformConfig) {
     throw new Error(`Missing build.${osKey} configuration in package.json`)
   }
@@ -116,16 +165,36 @@ function createPlatformNodeModuleFilter(
       { name: 'whatsapp-mcp-server', productName: 'WhatsApp MCP Server', version: '1.1.1' },
       { os: osKey, '/*': '{,/**/*}' }
     )
-  const matcher = getNodeModuleFileMatcher(
+  const outDir = path.resolve(repoRoot, normalizedConfig.directories?.output ?? 'dist')
+  const destination = path.join(outDir, 'app')
+  const packagerInfo: PackagerInfoStub = {
+    projectDir: repoRoot,
+    buildResourcesDir: normalizedConfig.directories?.buildResources ?? 'build',
+    isPrepackedAppAsar: false,
+    config: normalizedConfig,
+    debugLogger: { isEnabled: false },
+  }
+  const mainMatchers = getMainFileMatchers(
     repoRoot,
-    path.join(repoRoot, 'dist', 'app'),
+    destination,
     macroExpander,
     platformConfig,
-    { config: pkg.build, debugLogger: { isEnabled: false } }
+    { info: packagerInfo },
+    outDir,
+    false
+  )
+  const nodeModuleMatcher = getNodeModuleFileMatcher(
+    repoRoot,
+    destination,
+    macroExpander,
+    platformConfig,
+    { config: normalizedConfig, debugLogger: { isEnabled: false } }
   )
   return {
-    patterns: matcher.patterns,
-    filter: matcher.createFilter(),
+    mainMatchers,
+    mainFilters: mainMatchers.map((m) => m.createFilter()),
+    nodeModulePatterns: nodeModuleMatcher.patterns,
+    nodeModuleFilter: nodeModuleMatcher.createFilter(),
   }
 }
 
@@ -153,8 +222,29 @@ describe('Packaging configuration for better-sqlite3 prebuilds', () => {
   ]
 
   for (const { osKey, arch, expected } of matrix) {
+    it(`scopes main app.asar files to dist/ and package.json without leaking repo root for ${osKey}/${arch}`, () => {
+      const { mainMatchers, mainFilters } = createPlatformMatchers(osKey, arch)
+
+      expect(mainMatchers).toHaveLength(1)
+      expect(mainMatchers[0].patterns).not.toContain('**/*')
+
+      const matchesAnyMainFilter = (rel: string) => {
+        const abs = path.join(repoRoot, rel)
+        const stat: MockFileStat = { isDirectory: () => false, isFile: () => true }
+        return mainFilters.some((f) => f(abs, stat))
+      }
+
+      for (const excludedRel of REPO_ROOT_EXCLUDED_FILES) {
+        expect(matchesAnyMainFilter(excludedRel), `expected ${excludedRel} to be excluded`).toBe(false)
+      }
+
+      for (const requiredRel of APP_REQUIRED_FILES) {
+        expect(matchesAnyMainFilter(requiredRel), `expected ${requiredRel} to be included`).toBe(true)
+      }
+    })
+
     it(`keeps only ${expected} and excludes all foreign prebuilds for ${osKey}/${arch}`, () => {
-      const { filter } = createPlatformNodeModuleFilter(osKey, arch)
+      const { nodeModuleFilter: filter } = createPlatformMatchers(osKey, arch)
 
       // The prebuilds directory itself must be traversed so the target binary can be copied
       const prebuildsDirRel = 'node_modules/better-sqlite3/prebuilds'
